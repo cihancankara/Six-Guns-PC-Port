@@ -24,6 +24,9 @@ class Cpu {
     std::unique_ptr<u8,FreeArena> arena;
     struct Region {u64 size;};
     SgState state{};
+#ifndef _WIN32
+    std::vector<u8> permissions=std::vector<u8>(SG_SPACE>>12);
+#endif
     std::unordered_map<u32,std::pair<u64,u64>> directSites;
     void setProtection(u64,u64,u32);
     u64 step();

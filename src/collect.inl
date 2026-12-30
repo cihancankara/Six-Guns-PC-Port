@@ -78,7 +78,7 @@ struct ContactBatch {
                 if(r.address) r.flags=classify(r.points,box);
             }
         };
-        if(parts>1) std::for_each(std::execution::par,tasks.begin(),tasks.begin()+parts,work);
+        if(parts>1) parallelFor(tasks.begin(),tasks.begin()+parts,work);
         else work(tasks[0]);
         for(size_t k=0;k<parts;++k) if(tasks[k].failed) {++count.failed;return false;}
         if(gather && mode()==GatherMode::Verify) for(const auto& r:rows) if(r.address) {

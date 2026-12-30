@@ -1,8 +1,12 @@
 #include "android.hpp"
 #include "platform.hpp"
+#if defined(_WIN32)
 #include <windows.h>
 #include <bcrypt.h>
 #include <wincrypt.h>
+#else
+#include "../mac/posix.hpp"
+#endif
 #include <regex>
 #include <bit>
 #include <cmath>
@@ -316,11 +320,15 @@ u64 Android::invokeDex(const string& sig,const Words& args,unsigned depth) {
     if(sig=="android/util/Base64.decode(Ljava/lang/String;I)[B") {
         const auto& encoded=obj(0).value;
         require((args.at(1)&~3ull)==0 && !encoded.empty() && encoded.size()<=16ull<<20,"unsupported base64 input");
+#if defined(_WIN32)
         DWORD n=DWORD(encoded.size());
         string output(n,'\0');
         require(CryptStringToBinaryA(encoded.data(),n,CRYPT_STRING_BASE64|CRYPT_STRING_STRICT,
                 reinterpret_cast<BYTE*>(output.data()),&n,nullptr,nullptr)!=0,"invalid base64 data");
         output.resize(n);
+#else
+        string output=mac::base64(encoded);
+#endif
         return newRef({"[B",std::move(output)});
     }
     if(sig=="java/lang/Integer.valueOf(I)Ljava/lang/Integer;")
@@ -376,8 +384,13 @@ u64 Android::invokeDex(const string& sig,const Words& args,unsigned depth) {
         auto& data=obj(0).value;
         if(args.size()>1) data+=obj(1).value;
         string result(32,'\0');
+#if defined(_WIN32)
         require(BCryptHash(BCRYPT_SHA256_ALG_HANDLE,nullptr,0,reinterpret_cast<PUCHAR>(data.data()),
             ULONG(data.size()),reinterpret_cast<PUCHAR>(result.data()),32)==0,"SHA-256 calculation");
+#else
+        const auto digest=mac::hash({reinterpret_cast<const u8*>(data.data()),data.size()});
+        std::memcpy(result.data(),digest.data(),digest.size());
+#endif
         data.clear();
         return newRef({"[B",std::move(result)});
     }

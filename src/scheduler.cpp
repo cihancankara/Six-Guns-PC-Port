@@ -1,6 +1,10 @@
 #include "android.hpp"
 #include "performance.hpp"
+#if defined(_WIN32)
 #include <windows.h>
+#else
+#include "../mac/posix.hpp"
+#endif
 
 namespace sg {
 namespace {

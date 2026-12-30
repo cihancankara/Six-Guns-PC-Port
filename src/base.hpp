@@ -16,6 +16,15 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <utility>
+#include <bit>
+#include <cmath>
+#include <climits>
+#include <limits>
+#include <ranges>
+#include <chrono>
+#include <thread>
+#include <tuple>
 
 namespace sg {
 using u8 = std::uint8_t;
@@ -32,10 +41,17 @@ using namespace std::literals::string_view_literals;
 // SG_* switches are short, case-sensitive tokens. Own the result so reading
 // another switch cannot invalidate it. Ignore missing or oversized values.
 inline string hostOption(const char* name) {
+#if defined(_WIN32)
     char value[32]{};
     size_t length{};
     if(getenv_s(&length,value,sizeof(value),name)!=0 || !length) return {};
     return string(value,length-1); // The CRT counts the terminating NUL.
+#else
+    const char* value=std::getenv(name);
+    if(!value || std::strlen(value)>31) return {};
+    return string(value);
+#endif
+
 }
 
 inline void require(bool ok, string_view what) {

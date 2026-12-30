@@ -1,16 +1,24 @@
 #include "archive.hpp"
+#if defined(_WIN32)
 #include <windows.h>
 #include <bcrypt.h>
+#else
+#include "../mac/posix.hpp"
+#endif
 #include <zlib.h>
 
 namespace sg {
 string sha256(Bytes data) {
+#if defined(_WIN32)
     BCRYPT_ALG_HANDLE alg{};
     require(BCryptOpenAlgorithmProvider(&alg,BCRYPT_SHA256_ALGORITHM,nullptr,0)==0,"SHA256 provider");
     std::array<u8,32> hash{};
     auto rc=BCryptHash(alg,nullptr,0,const_cast<u8*>(data.data()),static_cast<ULONG>(data.size()),hash.data(),32);
     BCryptCloseAlgorithmProvider(alg,0);
     require(rc==0,"SHA256 failed");
+#else
+    auto hash=mac::hash(data);
+#endif
     string out;
     for (auto v:hash) out+=format("{:02x}",v);
     return out;
@@ -28,19 +36,26 @@ GameFiles GameFiles::open(const std::filesystem::path& root) {
     namespace fs=std::filesystem;
     using Profile=Package::Profile;
     GameFiles result;
+#if defined(_WIN32)
     // Enumerate native UTF-16 paths without MAX_PATH truncation, even on
     // systems where the global long-path option has not been enabled.
     auto path=fs::absolute(root).native();
     if(!path.starts_with(LR"(\\?\)"))
         path=path.starts_with(LR"(\\)") ? LR"(\\?\UNC\)"+path.substr(2) : LR"(\\?\)"+path;
-
+#else
+    const auto path=fs::absolute(root);
+#endif
     std::vector<fs::path> directories{path};
     while(!directories.empty() && !(result.apk && result.main && result.patch)) {
         auto dir=std::move(directories.back());
         directories.pop_back();
+#if defined(_WIN32)
         const auto attr=GetFileAttributesW(dir.c_str());
         if(attr==INVALID_FILE_ATTRIBUTES || (attr&FILE_ATTRIBUTE_REPARSE_POINT)) continue;
-
+#else
+        std::error_code errorDir;
+        if(fs::is_symlink(fs::symlink_status(dir,errorDir)) || errorDir) continue;
+#endif
         std::error_code ec;
         fs::directory_iterator it(dir,ec),end;
         for(; !ec && it!=end; it.increment(ec)) {
@@ -50,11 +65,18 @@ GameFiles GameFiles::open(const std::filesystem::path& root) {
                 directories.push_back(entry.path());
                 continue;
             }
+#if defined(_WIN32)
             auto ext=entry.path().extension().wstring();
             bool apk=_wcsicmp(ext.c_str(),L".apk")==0;
             if(!apk && _wcsicmp(ext.c_str(),L".obb")!=0) continue;
             if(!entry.is_regular_file(error) ||
                (GetFileAttributesW(entry.path().c_str())&FILE_ATTRIBUTE_REPARSE_POINT)) continue;
+#else
+            if(!fs::is_regular_file(entry.symlink_status(error)) || error) continue;
+            const auto ext=entry.path().extension().string();
+            const bool apk=!strcasecmp(ext.c_str(),".apk");
+            if(!apk && strcasecmp(ext.c_str(),".obb")) continue;
+#endif
             const auto length=entry.file_size(error);
             if(error) continue;
             auto match=[&](std::unique_ptr<Package>& slot,Profile profile) {
@@ -75,7 +97,7 @@ GameFiles GameFiles::open(const std::filesystem::path& root) {
     if(!result.apk || !result.main || !result.patch)
         throw std::runtime_error(format(
             "Six-Guns 2.9.9a - missing or invalid:{}{}{}\n\n"
-            "Place the original APK and both .obb files anywhere inside GameFiles next to the EXE. "
+            "Place the original APK and both .obb files anywhere inside GameFiles. "
             "Extract the outer archive only. Keep the .obb files intact.",
             result.apk?"":"\n  APK",result.main?"":"\n  main.29431 OBB",result.patch?"":"\n  patch.29523 OBB"));
     result.expansions().check();
@@ -86,6 +108,7 @@ GameFiles GameFiles::open(const std::filesystem::path& root) {
 Package::Package(const std::filesystem::path& path,Profile profile) {
     const auto& pin=pins[static_cast<size_t>(profile)];
     size=pin.length;
+#if defined(_WIN32)
     file=CreateFileW(path.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
     require(file!=INVALID_HANDLE_VALUE,format("cannot open pinned {}",pin.label));
     try {
@@ -106,7 +129,19 @@ Package::Package(const std::filesystem::path& path,Profile profile) {
     }
 }
 Package::~Package() { UnmapViewOfFile(view); CloseHandle(mapping); CloseHandle(file); }
+#else
+    auto data=mac::mapFile(path,size);
+    view=data;
+    try {
+        require(sha256(bytes())==pin.digest,format("{} SHA256 mismatch",pin.label));
+    } catch(...) {
+        munmap(data,size);
+        throw;
+    }
+}
+Package::~Package() {if(view) munmap(const_cast<u8*>(view),size);}
 
+#endif
 // Narrow ZIP32 reader for the pinned APK and external expansions. No filesystem extraction.
 Zip::Zip(Bytes raw):data(raw) {
     require(raw.size()>=22,"short ZIP");

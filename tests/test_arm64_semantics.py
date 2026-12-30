@@ -39,7 +39,7 @@ class Arm64Semantics(unittest.TestCase):
         self.assertEqual(code.count("UINT64_C(32767)"), 4)
         self.assertLess(code.rindex("arc_f2i32"), code.index("q[0] = _t"))
 
-    @unittest.skipUnless(shutil.which("cl.exe"), "requires MSVC x64 Developer Shell")
+    @unittest.skipUnless(shutil.which("cl.exe") or shutil.which("cc"), "requires a C compiler")
     def test_x64_results(self):
         # No emulator dependency. Each case uses a fresh register file and
         # checks raw bits, including upper lanes and signed zero.
@@ -88,11 +88,17 @@ class Arm64Semantics(unittest.TestCase):
         src.extend(["int main(void) {", *checks, "return 0;", "}"])
         with tempfile.TemporaryDirectory() as folder:
             Path(folder, "check.c").write_text("\n".join(src), encoding="ascii")
-            for opt in ("/Od", "/O2"):
+            win = bool(shutil.which("cl.exe"))
+            for opt in (("/Od", "/O2") if win else ("-O0", "-O2")):
                 with self.subTest(opt=opt):
-                    subprocess.run(["cl.exe", "/nologo", "/std:c11", "/utf-8", "/fp:precise",
-                                    opt, "/I"+str(ROOT/"src"), "/I"+str(ROOT/"third_party/androidrecomp"),
-                                    "check.c"], cwd=folder, check=True)
+                    flags = (["cl.exe", "/nologo", "/std:c11", "/utf-8", "/fp:precise", opt]
+                             if win else ["cc", "-std=c11", "-ffp-contract=off", "-fexceptions", opt])
+                    flags += [("/I" if win else "-I")+str(ROOT / sub)
+                              for sub in ("src", "third_party/androidrecomp")]
+                    flags += ["check.c"]
+                    if not win:
+                        flags += ["-lm", "-o", "check.exe"]
+                    subprocess.run(flags, cwd=folder, check=True)
                     status = subprocess.run([Path(folder, "check.exe")], cwd=folder).returncode
                     if 1 <= status <= len(cases):
                         self.fail(f"wrong x64 result for {cases[status-1][0]:#010x}")

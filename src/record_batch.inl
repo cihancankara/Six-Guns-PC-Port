@@ -114,7 +114,7 @@ struct RecordBatch {
                 ch.ok=true;
             } catch(...) { ch.ok=false; }
         };
-        if(groups>1) std::for_each(std::execution::par,chunks.begin(),chunks.begin()+groups,make);
+        if(groups>1) parallelFor(chunks.begin(),chunks.begin()+groups,make);
         else make(chunks[0]);
         packet.resize(4);std::memcpy(packet.data(),&count,4);
         boundaries.clear();boundaries.push_back(4);

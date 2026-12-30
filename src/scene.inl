@@ -94,7 +94,7 @@ struct SceneBatch {
                 if(objects[i].shape.visible&1) test(camera,objects[i]);
             }
         };
-        if(parts>1) std::for_each(std::execution::par,ranges.begin(),ranges.begin()+parts,solve);
+        if(parts>1) parallelFor(ranges.begin(),ranges.begin()+parts,solve);
         else solve(ranges[0]);
         for(const auto& r:ranges) if(r.failed) {++invalid;return;}
         for(const auto& r:ranges) {

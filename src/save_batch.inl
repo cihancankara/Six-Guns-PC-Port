@@ -38,7 +38,7 @@ struct SaveBatch {
             task.helper=std::this_thread::get_id()!=owner;
             for(size_t i=task.begin;i<task.end;++i) blocks[i]=encode(blocks[i],p);
         };
-        if(count>1) std::for_each(std::execution::par,tasks.begin(),tasks.begin()+count,work);
+        if(count>1) parallelFor(tasks.begin(),tasks.begin()+count,work);
         else work(tasks[0]);
         for(const auto& task:tasks) other+=task.helper;
         pieces+=count;++batches;bytes+=n;

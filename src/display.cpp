@@ -1,5 +1,9 @@
 #include "display.hpp"
+#if defined(_WIN32)
 #include <windows.h>
+#else
+#include "../mac/posix.hpp"
+#endif
 #include <charconv>
 #include <fstream>
 
@@ -45,7 +49,11 @@ bool DisplaySettings::writeFile(const std::filesystem::path& file) const {
 }
 
 string GraphicsMenu::value(Item item) const {
+#ifdef _WIN32
     if(disabled(item)) return item==Item::AA?"XeSS":"Off";
+#else
+    if(disabled(item)) return "Off";
+#endif
     // The original Latin sprites include a lowercase x.
     switch(item) {
     case Item::Resolution:return format("{}x{}",draft.width(),draft.height);

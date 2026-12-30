@@ -85,7 +85,7 @@ struct DrawBatch {
             const auto count=std::min<size_t>(parts.size(),1+(n-kept)/(adaptive?512:256));
             for(size_t j=0;j<count;++j) parts[j]={kept+(n-kept)*j/count,kept+(n-kept)*(j+1)/count};
             const auto owner=std::this_thread::get_id();
-            std::for_each(std::execution::par,parts.begin(),parts.begin()+count,[&](Part& part) noexcept {
+            parallelFor(parts.begin(),parts.begin()+count,[&](Part& part) noexcept {
                 part.helper=std::this_thread::get_id()!=owner;
                 for(auto i=part.begin;i<part.end && classify(i);++i) ++part.done;
             });

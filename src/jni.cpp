@@ -1,7 +1,11 @@
 #include "android.hpp"
 #include "platform.hpp"
 #include "playback.hpp"
+#if defined(_WIN32)
 #include <windows.h>
+#else
+#include "../mac/posix.hpp"
+#endif
 
 namespace sg {
 // JNI's ellipsis, va_list and jvalue[] forms. Only integer/pointer arguments here.

@@ -25,3 +25,7 @@ __pycache__/
 *.log
 /XeSS-*.txt
 /zlib-LICENSE.txt
+*.app/
+*.dylib
+*.o
+.DS_Store

@@ -4,14 +4,45 @@
 #include <bit>
 #include <zlib.h>
 #include <charconv>
+#ifdef __APPLE__
+#include <xlocale.h>
+#endif
 #include <cmath>
 #include <ctime>
 #include <random>
+#if defined(_WIN32)
 #include <windows.h>
 #include <bcrypt.h>
+#else
+#include "../mac/posix.hpp"
+#endif
 
 namespace sg {
 namespace {
+// Some Apple libc++ SDKs only expose integer from_chars.
+template<class T>
+std::from_chars_result scanDecimal(const char* p,const char* end,T& value){
+#ifdef __APPLE__
+    if(p==end || *p=='+' || *p==' ' || (*p>=9 && *p<=13))
+        return {p,std::errc::invalid_argument};
+    static locale_t c=newlocale(LC_NUMERIC_MASK,"C",nullptr);
+    require(c!=nullptr,"Cannot select numeric locale");
+    string str(p,end);
+    char* stop{};
+    errno=0;
+    T result;
+    if constexpr(std::is_same_v<T,float>)result=strtof_l(str.c_str(),&stop,c);
+    else result=strtod_l(str.c_str(),&stop,c);
+    if(stop==str.c_str())return {p,std::errc::invalid_argument};
+    const auto last=p+(stop-str.c_str());
+    if(errno==ERANGE && (!std::isfinite(result) || result==0))
+        return {last,std::errc::result_out_of_range};
+    value=result;
+    return {last,{}};
+#else
+    return std::from_chars(p,end,value);
+#endif
+}
 thread_local u64 quickHidden=0,quickEnabled=0;
 }
 Android::Android() {
@@ -603,8 +634,12 @@ u64 Android::invoke(const string& name) {
         if(!step || !c) return 0;
         require(c<=(16ull<<20)/step,"urandom request too large");
         Buffer random(step*c);
+#if defined(_WIN32)
         require(BCryptGenRandom(nullptr,random.data(),ULONG(random.size()),BCRYPT_USE_SYSTEM_PREFERRED_RNG)==0,
                 "system random provider failed");
+#else
+        mac::fillRandom(random);
+#endif
         cpu.put(name=="fread"?a:b,random);
         return c;
     }
@@ -843,7 +878,7 @@ u64 Android::invoke(const string& name) {
                     if(p==end || *p=='-' || *p=='+') return n;
                 }
                 float value=0;
-                const auto parsed=std::from_chars(p,end,value);
+                const auto parsed=scanDecimal(p,end,value);
                 if(parsed.ec!=std::errc{}) return n;
                 cpu.store<float>(cpu.arg(2+n),value);
                 p=parsed.ptr;
@@ -860,7 +895,7 @@ u64 Android::invoke(const string& name) {
         if(*p=='+') ++p;
         if(spec=="%lf" || spec=="%f") {
             double value=0;
-            if(std::from_chars(p,end,value).ec!=std::errc{}) return 0;
+            if(scanDecimal(p,end,value).ec!=std::errc{}) return 0;
             if(spec=="%lf") cpu.store<double>(c,value);
             else cpu.store<float>(c,float(value));
             return 1;
@@ -996,7 +1031,7 @@ u64 Android::invoke(const string& name) {
         const bool append=name=="strcat";
         if(append || c) {
             auto offset=append?cpu.text(a,1<<20).size():0;
-            auto n=append?s.size():std::min(c-1,s.size());
+            auto n=append?s.size():std::min<size_t>(c-1,s.size());
             cpu.put(a+offset,{reinterpret_cast<const u8*>(s.data()),n});
             cpu.store<u8>(a+offset+n,0);
         }
@@ -1044,7 +1079,7 @@ u64 Android::invoke(const string& name) {
         u64 consumed=0;
         double output=0;
         if(first!=string::npos) {
-            auto parsed=std::from_chars(text.data()+first+(text[first]=='+'),text.data()+text.size(),output);
+            auto parsed=scanDecimal(text.data()+first+(text[first]=='+'),text.data()+text.size(),output);
             if(parsed.ec==std::errc{}) consumed=parsed.ptr-text.data();
             if(parsed.ec==std::errc::result_out_of_range) throw Unsupported("floating point range");
         }

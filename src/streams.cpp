@@ -284,7 +284,7 @@ u64 Android::zipCall(const string& sig,const Words& args) {
         if(input.parcel) input.position=descriptors.at(parcels.at(input.parcel))->position;
         require(dst.kind=="[B","expected stream destination byte array");
         if(dst.value.empty()) return 0;
-        auto n=std::min(dst.value.size(),input.data.size()-input.position);
+        auto n=std::min<size_t>(dst.value.size(),input.data.size()-input.position);
         if(!n) return u32(-1);
         std::memcpy(dst.value.data(),input.data.data()+input.position,n);
         input.position+=n;

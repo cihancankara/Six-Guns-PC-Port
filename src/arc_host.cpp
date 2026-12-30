@@ -4,7 +4,7 @@
 #include <arm64_context.h>
 #include "arc_targets.inc"
 #include <mutex>
-#include <execution>
+#include "parallel.hpp"
 #include <thread>
 
 namespace sg::arc {

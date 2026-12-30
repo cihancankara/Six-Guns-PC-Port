@@ -13,6 +13,7 @@ const SgFunction* staticTable() {
     }();
     return table.data();
 }
+#if defined(_WIN32)
 // A guest null access or write to RELRO must not bring down the host.
 // Handle only faults whose address belongs to this reservation (incl. guard).
 int windowFault(EXCEPTION_POINTERS* info,SgState& s,u64& fault) {
@@ -34,6 +35,26 @@ Cpu::Cpu() {
     staticTable();
     poolFiles=hostOption("SG_FILE_POOL")!="off";
     arena.reset(static_cast<u8*>(VirtualAlloc(nullptr,SG_SPACE+4096,MEM_RESERVE,PAGE_NOACCESS)));
+#else
+}
+extern "C" void sg_access_error(uint64_t address,int write) {
+    throw Unsupported(format("invalid guest {} at {:#x}",write?"write":"read",address));
+}
+void Cpu::FreeArena::operator()(u8* p) const {munmap(p,SG_SPACE+4096);}
+void Cpu::setProtection(u64 base,u64 len,u32 flags) {
+    const int protection=(flags&UC_PROT_READ?PROT_READ:0)|(flags&UC_PROT_WRITE?PROT_WRITE:0);
+    require(mprotect(arena.get()+base,len,protection)==0,"guest protection failed");
+    std::memset(permissions.data()+(base>>12),int(flags),len>>12);
+}
+Cpu::Cpu() {
+    staticTable();
+    require(sysconf(_SC_PAGESIZE)==4096,"Intel host with 4K pages required");
+    poolFiles=hostOption("SG_FILE_POOL")!="off";
+    void* area=mmap(nullptr,SG_SPACE+4096,PROT_NONE,MAP_PRIVATE|MAP_ANON,-1,0);
+    if(area==MAP_FAILED) throw std::bad_alloc();
+    arena.reset(static_cast<u8*>(area));
+    state.permissions=permissions.data();
+#endif
     if(!arena) throw std::bad_alloc();
     state.memory=arena.get();state.owner=this;
     state.cpu.image_base=SG_BASE;
@@ -107,8 +128,10 @@ u64 Cpu::step() {
     auto& r=state.cpu;
     const auto* table=staticTable();
     const bool bound=!immutableCalls.empty();
+#ifdef _WIN32
     u64 fault=0;
     __try {
+#endif
         do {
             const auto pc=r.pc;
             if(pc&3) break;
@@ -135,9 +158,11 @@ u64 Cpu::step() {
         } while(--state.fuel>0);
         if(state.fuel<=0) return 0;
         return UINT64_MAX;
+#ifdef _WIN32
     } __except(windowFault(GetExceptionInformation(),state,fault)) {
         return fault+1;
     }
+#endif
 }
 
 u64 Cpu::call(u64 pc,std::initializer_list<u64> args) {

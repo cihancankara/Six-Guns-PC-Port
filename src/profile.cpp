@@ -1,5 +1,9 @@
 #include "android.hpp"
+#if defined(_WIN32)
 #include <windows.h>
+#else
+#include "../mac/posix.hpp"
+#endif
 #include <fstream>
 
 namespace sg {

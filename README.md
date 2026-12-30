@@ -1,3 +1,7 @@
+## Experimental Intel Mac build
+
+See [the macOS guide](mac/README.md) for the x86-64 build, local file checks and testing limits. The original Windows instructions follow below.
+
 <div align="center">
 
 <img src="docs/icon.png" alt="Six-Guns" width="120" height="120">

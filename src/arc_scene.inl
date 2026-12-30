@@ -56,7 +56,7 @@ struct LevelBatch {
             std::array<Slice,6> pieces{};
             const size_t num=std::min<size_t>(6,1+(n-kept)/(adaptive?256:128));
             for(size_t i=0;i<num;++i) pieces[i]={kept+i*(n-kept)/num,kept+(i+1)*(n-kept)/num};
-            std::for_each(std::execution::par,pieces.begin(),pieces.begin()+num,[&](Slice& s) noexcept {
+            parallelFor(pieces.begin(),pieces.begin()+num,[&](Slice& s) noexcept {
                 s.worker=std::this_thread::get_id()!=owner;
                 // Each slice publishes only a contiguous prefix. The owner
                 // stops at the first miss, so later entries are never read.

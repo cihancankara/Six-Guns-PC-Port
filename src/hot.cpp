@@ -2,8 +2,12 @@
 #include "mixer.hpp"
 #include "performance.hpp"
 #include <cmath>
+#if defined(_WIN32)
 #include <windows.h>
-#include <execution>
+#else
+#include "../mac/posix.hpp"
+#endif
+#include "parallel.hpp"
 #include <chrono>
 #include <bit>
 #include <condition_variable>

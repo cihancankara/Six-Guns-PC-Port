@@ -5,7 +5,11 @@
 #include <bit>
 #include <cstdlib>
 #include <chrono>
+#if defined(_WIN32)
 #include <windows.h>
+#else
+#include "../mac/posix.hpp"
+#endif
 
 namespace sg {
 thread_local bool sampleUi=false;
@@ -72,6 +76,9 @@ void Cpu::release(u64 base,u64 length) {
     auto owner=regions.find(base);
     require(owner!=regions.end() && owner->second.size==length,"partial guest region release");
     require(!paired,"release during shared execution");
+#ifndef _WIN32
+    std::memset(permissions.data()+(base>>12),0,length>>12);
+#endif
     if(base>=firstFile && base<endFiles && !filePages.empty()) {
         // Retiring a view always revokes access, including direct loads from
         // compiled code. Only the low, frequently reused prefix stays committed.
@@ -115,6 +122,9 @@ void Cpu::switchTo(Registers& from,Registers& to,u64 pc,u64 arg0,u64 sp,u64 tlsB
     else {
         state={};
         state.memory=arena.get();
+#ifndef _WIN32
+        state.permissions=permissions.data();
+#endif
         state.owner=this;
         state.cpu.image_base=SG_BASE;
     }

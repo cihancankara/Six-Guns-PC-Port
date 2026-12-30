@@ -1,5 +1,9 @@
 #include "android.hpp"
+#if defined(_WIN32)
 #include <windows.h>
+#else
+#include "../mac/posix.hpp"
+#endif
 
 namespace sg {
 // Synchronization happens at guest import boundaries on the shared virtual CPU.

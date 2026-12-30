@@ -1,7 +1,11 @@
 #include "android.hpp"
 #include "platform.hpp"
+#if defined(_WIN32)
 #include <windows.h>
 #include <wincrypt.h>
+#else
+#include "../mac/posix.hpp"
+#endif
 #include <chrono>
 #include <bit>
 
@@ -9,6 +13,7 @@ namespace sg {
 namespace {
 string signerCertificate(const Zip& assets) {
     auto encoded=assets.deflated("META-INF/CERT.RSA");
+#if defined(_WIN32)
     CRYPT_DATA_BLOB blob{DWORD(encoded.size()),reinterpret_cast<BYTE*>(encoded.data())};
     HCERTSTORE store=nullptr;
     require(CryptQueryObject(CERT_QUERY_OBJECT_BLOB,&blob,CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED,
@@ -20,6 +25,9 @@ string signerCertificate(const Zip& assets) {
         CertFreeCertificateContext(cert);
     }
     CertCloseStore(store,0);
+#else
+    auto der=mac::signer(encoded);
+#endif
     const string_view pin="2173a248e2b11f9760b9167f398b183c92816cf8fc74afd3c64b22eddf50481c";
     require(sha256({reinterpret_cast<const u8*>(der.data()),der.size()})==pin,"unexpected package certificate");
     return der;
@@ -200,6 +208,7 @@ std::optional<u64> Android::activityApi(const string& sig,const Words& args) {
     if(sig=="android/content/Context.registerReceiver(Landroid/content/BroadcastReceiver;Landroid/content/IntentFilter;)Landroid/content/Intent;" &&
        !args.at(1) && obj(2).value=="android.intent.action.BATTERY_CHANGED") {
         auto intent=newRef({"android/content/Intent",obj(2).value});
+#if defined(_WIN32)
         SYSTEM_POWER_STATUS state{};
         auto& info=instanceFields[intent];
         if(GetSystemPowerStatus(&state)) {
@@ -208,6 +217,10 @@ std::optional<u64> Android::activityApi(const string& sig,const Words& args) {
             info["status"]=ac ? ((state.BatteryFlag&8)?2:5) : (state.ACLineStatus==0?3:1);
             if(state.BatteryLifePercent<=100) info["level"]=state.BatteryLifePercent;
         }
+#else
+        // Intent.getIntExtra supplies the guest defaults on unknown battery status.
+        instanceFields.try_emplace(intent);
+#endif
         return intent;
     }
     if(sig=="android/content/Intent.getIntExtra(Ljava/lang/String;I)I") {

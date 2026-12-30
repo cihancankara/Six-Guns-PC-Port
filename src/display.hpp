@@ -5,10 +5,18 @@ namespace sg {
 enum class AntiAliasing { Off, FXAA, SMAA };
 // Video preferences belong to the PC installation, independent of offline.sav.
 struct DisplaySettings {
+#ifdef _WIN32
     static constexpr std::array heights{720,900,1080,1440,2160};
+#else
+    static constexpr std::array heights{720,900,1080};
+#endif
     static constexpr std::array filters{1,2,4,8,16};
     static constexpr std::array aaModes{AntiAliasing::Off,AntiAliasing::FXAA,AntiAliasing::SMAA};
+#ifdef _WIN32
     int height=1440,fps=60,anisotropy=1;
+#else
+    int height=900,fps=25,anisotropy=1;
+#endif
     bool vsync=true,fullscreen=false;
     AntiAliasing aa=AntiAliasing::Off;
     // Index 0 keeps the user's independent AA selection. The remaining
@@ -68,6 +76,9 @@ struct GraphicsMenu {
     bool applied=false;
     bool srAvailable=true,fgAvailable=true;
     bool disabled(Item item) const {
+#ifndef _WIN32
+        if(item==Item::AA || item==Item::Filter || item==Item::SR || item==Item::FG)return true;
+#endif
         return item==Item::None || (item==Item::FG && (!fgAvailable || draft.fps!=60)) ||
                (item==Item::SR && !srAvailable) || (item==Item::AA && draft.xess && srAvailable);
     }

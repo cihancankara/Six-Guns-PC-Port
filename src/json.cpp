@@ -1,4 +1,5 @@
 #include "android.hpp"
+#if defined(_WIN32)
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Data.Json.h>
 #include <cmath>
@@ -10,8 +11,14 @@ struct Apartment {
     ~Apartment() {winrt::uninit_apartment();}
 };
 }
+#else
+#include <nlohmann/json.hpp>
+namespace sg {
+#endif
 u64 Android::jsonCall(const string& sig,const Words& args) {
+#ifdef _WIN32
     using namespace winrt::Windows::Data::Json;
+#endif
     const auto id=args.at(0);
     if(sig.starts_with("java/util/Iterator.")) {
         auto& [owner,at]=keyIterators.at(id);
@@ -22,6 +29,7 @@ u64 Android::jsonCall(const string& sig,const Words& args) {
     }
     require(object(id).kind=="org/json/JSONObject","expected JSONObject");
     if(sig=="org/json/JSONObject.<init>(Ljava/lang/String;)V") {
+#if defined(_WIN32)
         static thread_local Apartment apartment;
         const auto& input=object(args.at(1)).value;
         require(input.size()<=4ull<<20,"JSON size limit");
@@ -54,6 +62,34 @@ u64 Android::jsonCall(const string& sig,const Words& args) {
             }
         };
         parse(id,JsonObject::Parse(winrt::to_hstring(input)),0);
+#else
+        using Json=nlohmann::ordered_json;
+        const auto& input=object(args.at(1)).value;
+        require(input.size()<=4ull<<20,"JSON size limit");
+        Json tree=Json::parse(input,[](int level,Json::parse_event_t,Json&){
+            require(level<=16,"JSON depth limit");return true;
+        });
+        auto parse=[&](auto&& visit,u64 target,const Json& value,unsigned depth)->void {
+            require(depth<16 && value.is_object() && value.size()<=65536,"JSON object limit");
+            for(auto& [name,item]:value.items()) {
+                u64 ref=0;
+                if(item.is_string()) ref=newRef({"java/lang/String",item.get<string>()});
+                else if(item.is_number()) {
+                    auto number=item.get<double>();
+                    require(std::abs(number)<9007199254740992.0 && std::trunc(number)==number,"unsupported JSON number");
+                    ref=newRef({"java/lang/Long",std::to_string(std::int64_t(number))});
+                } else if(item.is_object()) {
+                    ref=newRef({"org/json/JSONObject",""});
+                    visit(visit,ref,item,depth+1);
+                } else throw Unsupported("JSON value type");
+                auto& result=jsonMaps[target];
+                result.keys.push_back(name);
+                require(result.values.emplace(name,ref).second,"duplicate JSON key");
+            }
+            jsonMaps.try_emplace(target);
+        };
+        parse(parse,id,tree,0);
+#endif
         return 0;
     }
     auto& dict=jsonMaps.at(id);
